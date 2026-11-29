@@ -1,51 +1,43 @@
-body {
-  font-family: 'Prompt', sans-serif;
-  background-color: #050814;
-  color: #e2e8f0;
-  background-image: 
-    radial-gradient(circle at 15% 20%, rgba(14, 165, 233, 0.15) 0%, transparent 40%),
-    radial-gradient(circle at 85% 80%, rgba(234, 179, 8, 0.12) 0%, transparent 40%);
-  min-height: 100vh;
-}
+/* ===== สี (แก้ตรงนี้) ===== */
+:root{--blue:#00a8ff;--ink:#000;--bg:#fff}
 
-.font-cyber {
-  font-family: 'Orbitron', sans-serif;
-}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:Roboto,system-ui,sans-serif;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:480px;margin:0 auto}
 
-.vg-card {
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(10, 15, 30, 0.96));
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  box-shadow: 0 0 20px rgba(14, 165, 233, 0.12), inset 0 0 15px rgba(56, 189, 248, 0.05);
-  position: relative;
-  overflow: hidden;
-}
+/* ===== ส่วนหัว: โลโก้ + ปุ่ม Admin มุมขวาบน ===== */
+.hero{position:relative}
+.hero>img{display:block;width:100%;height:auto}
+.adm{position:absolute;top:8px;right:8px;width:56px;height:56px;padding:0;
+  border:3px solid var(--blue);background:#fff;cursor:pointer}
+.adm img{display:block;width:100%;height:100%;object-fit:contain}
+.adm.on{background:var(--blue)}
 
-.vg-card::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; right: 0; height: 2px;
-  background: linear-gradient(90deg, transparent, #38bdf8, #eab308, #38bdf8, transparent);
-}
+/* ===== แถบ Register / Login ด้านซ้าย + ฟอร์มด้านขวา ===== */
+.panel{display:grid;grid-template-columns:64px 1fr;gap:16px;align-items:start}
+.side{display:grid;grid-template-rows:1fr 1fr;min-height:320px;border:3px solid var(--ink);border-left:0}
+.side button{writing-mode:vertical-rl;font:inherit;font-size:1.2rem;padding:12px 0;
+  border:0;background:#fff;color:var(--ink);cursor:pointer}
+.side button+button{border-top:3px solid var(--ink)}
+.side button.on{background:var(--blue)}
+.panel.solo{grid-template-columns:1fr}          /* หน้ากรอกรหัส 6 หลัก: ซ่อนแถบซ้าย ใช้เต็มความกว้าง */
+.panel.solo .side{display:none}
+.panel.solo .forms{padding:16px}
 
-.vg-gold-border {
-  border: 1px solid rgba(234, 179, 8, 0.6);
-  box-shadow: 0 0 25px rgba(234, 179, 8, 0.18);
-}
+.forms{padding:16px 16px 24px 0}
+form{display:grid;gap:16px}
+form p{font-size:1.05rem}
+input{width:100%;padding:16px 12px;border:3px solid var(--ink);border-radius:0;
+  background:#fff;color:var(--ink);font:inherit;font-size:1rem}
+.go{justify-self:center;width:70%;padding:14px;border:3px solid var(--ink);border-radius:0;
+  background:#fff;color:var(--ink);font:inherit;font-size:1.1rem;cursor:pointer}
+.go:disabled{opacity:.5}
+.lnk{background:none;border:0;color:#0069b8;font:inherit;padding:6px;cursor:pointer}
+.ts{display:flex;justify-content:center;min-height:65px}   /* ช่อง "ฉันไม่ใช่หุ่นยนต์" */
+#msg{text-align:center;color:#c00;min-height:1.4em;margin-top:12px}
+#msg.ok{color:#087f3f}
 
-.magic-circle {
-  border: 2px dashed rgba(56, 189, 248, 0.25);
-  border-radius: 50%;
-  animation: spinSlow 45s linear infinite;
-}
-
-@keyframes spinSlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.nav-btn.active {
-  background: linear-gradient(90deg, rgba(14, 165, 233, 0.25), rgba(234, 179, 8, 0.15));
-  border-color: #38bdf8;
-  color: #ffffff;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
-}
+/* ===== หลังล็อกอิน ===== */
+#app{padding:24px 16px;display:grid;gap:16px}

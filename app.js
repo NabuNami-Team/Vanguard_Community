@@ -1,211 +1,100 @@
-const THAI_REGIONS = {
-  "ภาคกลาง": ["กรุงเทพมหานคร", "นนทบุรี", "ปทุมธานี", "สมุทรปราการ", "พระนครศรีอยุธยา"],
-  "ภาคเหนือ": ["เชียงใหม่", "เชียงราย", "ลำปาง", "แพร่"],
-  "ภาคตะวันออกเฉียงเหนือ": ["ขอนแก่น", "นครราชสีมา", "อุดรธานี", "อุบลราชธานี"],
-  "ภาคตะวันออก": ["ชลบุรี", "ระยอง", "จันทบุรี"],
-  "ภาคตะวันตก": ["กาญจนบุรี", "ราชบุรี"],
-  "ภาคใต้": ["สงขลา", "ภูเก็ต", "สุราษฎร์ธานี"]
+// ค่าตั้งต้น (CFG) อยู่ใน config.js ที่โหลดก่อนไฟล์นี้
+
+const sb = supabase.createClient(CFG.url, CFG.key);
+const $ = s => document.querySelector(s);
+const msg = (t, ok) => { const m = $('#msg'); m.textContent = t || ''; m.className = ok ? 'ok' : ''; };
+const busy = (f, on) => f.querySelectorAll('button').forEach(b => b.disabled = on);
+
+// ---------- ช่อง "ฉันไม่ใช่หุ่นยนต์" (Cloudflare Turnstile) ----------
+const W = {};
+const rst = k => turnstile.reset(W[k]);
+const human = k => {
+  const t = turnstile.getResponse(W[k]);
+  if (!t) msg('Please confirm you are not a robot');
+  return t;
 };
-const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 
-function getGradeInfo(user) {
-  if (user.isAdmin) return { grade: "Grade Admin", title: "ผู้ดูแลระบบ", quota: Infinity };
-  const pt = user.points || 0;
-  if (pt >= 25000) return { grade: "Grade Champion", title: "แชมเปี้ยน", quota: 1500 };
-  if (pt >= 10000) return { grade: "Grade 4", title: "มือโปร", quota: 750 };
-  if (pt >= 7500)  return { grade: "Grade 3", title: "ผู้เล่นระดับสูง", quota: 600 };
-  if (pt >= 3500)  return { grade: "Grade 2", title: "ผู้เล่นระดับปกติ", quota: 450 };
-  if (pt >= 1000)  return { grade: "Grade 1", title: "ผู้เล่นฝึกหัด", quota: 300 };
-  return { grade: "Grade 0", title: "เกรดเริ่มต้น", quota: 250 };
+// ---------- สลับหน้า Register / Login / OTP / Admin ----------
+let pending = '';
+let admTry = false;
+function show(id) {
+  ['reg', 'log', 'otp', 'adm'].forEach(x => $('#f-' + x).hidden = x !== id);
+  $('#t-reg').classList.toggle('on', id === 'reg');
+  $('#t-log').classList.toggle('on', id === 'log');
+  $('#adm-btn').classList.toggle('on', id === 'adm');
+  $('.panel').classList.toggle('solo', id === 'otp');   // หน้ากรอกรหัส 6 หลัก = หน้าถัดไปแยกต่างหาก
+  msg('');
+}
+$('#t-reg').onclick = () => show('reg');
+$('#t-log').onclick = () => show('log');
+$('#adm-btn').onclick = () => show($('#f-adm').hidden ? 'adm' : 'log');
+
+// ---------- ล็อกอิน (ใช้ชื่อผู้ใช้หรืออีเมลก็ได้) ----------
+async function signIn(id, pw, t) {
+  const email = id.includes('@') ? id : (await sb.rpc('email_for_username', { u: id })).data;
+  if (!email) return { error: { message: 'invalid' } };
+  const r = await sb.auth.signInWithPassword({ email, password: pw, options: { captchaToken: t } });
+  return { ...r, email };
 }
 
-function initStorage() {
-  if (!localStorage.getItem("vg_users")) {
-    localStorage.setItem("vg_users", JSON.stringify([
-      { username: "admin", email: "admin@gmail.com", password: "admin123", points: 99999, isAdmin: true, dailyUsed: 0, lastQuotaDate: new Date().toDateString() },
-      { username: "Aichi_Sendou", email: "aichi@gmail.com", password: "1234", points: 12500, isAdmin: false, dailyUsed: 0, lastQuotaDate: new Date().toDateString() }
-    ]));
-  }
-  if (!localStorage.getItem("vg_quests")) {
-    localStorage.setItem("vg_quests", JSON.stringify([
-      { id: "Q101", title: "นัดเทสเด็ค Format D", tag: "Format D", reward: 150, region: "ภาคกลาง", province: "กรุงเทพมหานคร", desc: "เจอกันร้านการ์ด MBK", creator: "Aichi_Sendou", completedBy: null }
-    ]));
-  }
-  if (!localStorage.getItem("vg_chat_groups")) {
-    localStorage.setItem("vg_chat_groups", JSON.stringify([
-      { id: "general", name: "🌐 ห้องรวมทั่วไป", creator: "Admin" },
-      { id: "format-d", name: "⚔️ พูดคุย Format D", creator: "Aichi_Sendou" }
-    ]));
-  }
-  if (!localStorage.getItem("vg_chat_messages")) {
-    localStorage.setItem("vg_chat_messages", JSON.stringify([
-      { groupId: "general", sender: "Admin", text: "ยินดีต้อนรับสู่ Vanguard Online ครับ!", time: "12:00" }
-    ]));
-  }
-}
-
-function getUsers() { return JSON.parse(localStorage.getItem("vg_users") || "[]"); }
-function saveUsers(u) { localStorage.setItem("vg_users", JSON.stringify(u)); }
-function getQuests() { return JSON.parse(localStorage.getItem("vg_quests") || "[]"); }
-function saveQuests(q) { localStorage.setItem("vg_quests", JSON.stringify(q)); }
-function getCurrentUser() {
-  const uname = sessionStorage.getItem("vg_current_user");
-  return uname ? getUsers().find(u => u.username === uname) || null : null;
-}
-
-function switchAuthTab(tab) {
-  document.getElementById("login-form").classList.toggle("hidden", tab !== "login");
-  document.getElementById("register-form").classList.toggle("hidden", tab !== "register");
-}
-
-function handleRegister(e) {
+$('#f-log').onsubmit = async e => {
   e.preventDefault();
-  if (!document.getElementById("reg-captcha").checked) { alert("กรุณากดยืนยันตัวตน"); return; }
-  const username = document.getElementById("reg-user").value.trim();
-  const email = document.getElementById("reg-email").value.trim();
-  const password = document.getElementById("reg-pass").value;
-  const users = getUsers();
-  if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) { alert("ชื่อซ้ำ!"); return; }
-  users.push({ username, email, password, points: 0, isAdmin: false, dailyUsed: 0, lastQuotaDate: new Date().toDateString() });
-  saveUsers(users);
-  sessionStorage.setItem("vg_current_user", username);
-  enterApp();
-}
-
-function handleLogin(e) {
-  e.preventDefault();
-  if (!document.getElementById("login-captcha").checked) { alert("กรุณากดยืนยันตัวตน"); return; }
-  const id = document.getElementById("login-id").value.trim();
-  const pass = document.getElementById("login-pass").value;
-  const user = getUsers().find(u => (u.username.toLowerCase() === id.toLowerCase() || u.email.toLowerCase() === id.toLowerCase()) && u.password === pass);
-  if (!user) { alert("ข้อมูลไม่ถูกต้อง!"); return; }
-  sessionStorage.setItem("vg_current_user", user.username);
-  enterApp();
-}
-
-function logout() { sessionStorage.removeItem("vg_current_user"); location.reload(); }
-
-function enterApp() {
-  const user = getCurrentUser();
-  if (!user) return;
-  document.getElementById("auth-section").classList.add("hidden");
-  document.getElementById("app-section").classList.remove("hidden");
-  if (user.isAdmin) document.getElementById("nav-admin").classList.remove("hidden");
-  populateRegionDropdowns();
-  refreshAllUI();
-  switchPage("status");
-}
-
-function switchPage(pId) {
-  ["status", "quests", "create-quest", "battle", "chat", "ranking", "admin"].forEach(p => {
-    const el = document.getElementById("page-" + p);
-    if (el) el.classList.add("hidden");
-    const btn = document.getElementById("nav-" + p);
-    if (btn) btn.classList.remove("active");
-  });
-  const target = document.getElementById("page-" + pId);
-  if (target) target.classList.remove("hidden");
-  const activeBtn = document.getElementById("nav-" + pId);
-  if (activeBtn) activeBtn.classList.add("active");
-  refreshAllUI();
-}
-
-function refreshAllUI() {
-  const user = getCurrentUser();
-  if (!user) return;
-  const gradeInfo = getGradeInfo(user);
-  const ranked = getUsers().filter(u => !u.isAdmin).sort((a, b) => b.points - a.points);
-  const myRank = ranked.findIndex(u => u.username === user.username);
-
-  if (document.getElementById("header-username")) {
-    document.getElementById("header-username").textContent = user.username;
-    document.getElementById("header-points").textContent = user.points.toLocaleString();
-    document.getElementById("header-grade-badge").textContent = gradeInfo.grade;
-    document.getElementById("stat-username").textContent = user.username;
-    document.getElementById("stat-grade-pill").textContent = gradeInfo.grade;
-    document.getElementById("stat-grade-title").textContent = gradeInfo.title;
-    document.getElementById("stat-points").textContent = `${user.points.toLocaleString()} PT`;
-    document.getElementById("stat-rank").textContent = user.isAdmin ? "Admin" : `#${myRank + 1}`;
-    document.getElementById("stat-quota").textContent = user.isAdmin ? "ไม่จำกัด" : `${Math.max(0, gradeInfo.quota - user.dailyUsed)} / ${gradeInfo.quota} PT`;
+  const t = human('log'); if (!t) return;
+  const f = e.target; busy(f, true); msg('');
+  const r = await signIn($('#l-id').value.trim(), $('#l-pw').value, t);
+  if (r.error) {
+    if (/not confirmed/i.test(r.error.message)) { pending = r.email; show('otp'); msg('Email not verified yet. Press "Send code again".'); }
+    else msg('Wrong username/email or password');
   }
+  rst('log'); busy(f, false);
+};
 
-  renderQuests();
-  renderRanking();
-  renderChatGroups();
-  renderChatMessages();
-  if (user.isAdmin && typeof renderAdminPanel === "function") renderAdminPanel();
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-}
-
-// Chat System Functions
-let activeGroupId = "general";
-function renderChatGroups() {
-  const groups = JSON.parse(localStorage.getItem("vg_chat_groups") || "[]");
-  const el = document.getElementById("chat-group-list");
-  if (!el) return;
-  el.innerHTML = groups.map(g => `
-    <button onclick="selectChatGroup('${g.id}', '${g.name}')" class="w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition ${activeGroupId === g.id ? 'bg-cyan-600/30 border border-cyan-400 text-white' : 'text-slate-300 hover:bg-slate-800'}">
-      ${g.name}
-    </button>
-  `).join("");
-}
-function selectChatGroup(id, name) {
-  activeGroupId = id;
-  const el = document.getElementById("current-chat-room-name");
-  if (el) el.textContent = name;
-  renderChatGroups();
-  renderChatMessages();
-}
-function renderChatMessages() {
-  const msgs = JSON.parse(localStorage.getItem("vg_chat_messages") || "[]").filter(m => m.groupId === activeGroupId);
-  const container = document.getElementById("chat-messages-container");
-  if (!container) return;
-  if (msgs.length === 0) { container.innerHTML = `<div class="text-center text-slate-500 py-10">ยังไม่มีข้อความ เริ่มสนทนาเลย!</div>`; return; }
-  container.innerHTML = msgs.map(m => `
-    <div class="p-2 rounded bg-slate-950/60 border border-slate-800">
-      <div class="flex justify-between items-center mb-1"><span class="font-bold text-sky-400">${m.sender}</span><span class="text-[10px] text-slate-500">${m.time}</span></div>
-      <p class="text-slate-200">${m.text}</p>
-    </div>
-  `).join("");
-  container.scrollTop = container.scrollHeight;
-}
-function sendChatMessage(e) {
+// ---------- สมัครสมาชิก -> ส่งรหัส 6 หลักทางอีเมล ----------
+$('#f-reg').onsubmit = async e => {
   e.preventDefault();
-  const user = getCurrentUser();
-  const input = document.getElementById("chat-input-msg");
-  if (!input) return;
-  const text = input.value.trim();
-  if (!text) return;
-  const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const msgs = JSON.parse(localStorage.getItem("vg_chat_messages") || "[]");
-  msgs.push({ groupId: activeGroupId, sender: user.username, text, time: timeStr });
-  localStorage.setItem("vg_chat_messages", JSON.stringify(msgs));
-  input.value = "";
-  renderChatMessages();
-}
-function openCreateGroupModal() {
-  const name = prompt("ตั้งชื่อกลุ่มพูดคุยใหม่:");
-  if (!name) return;
-  const groups = JSON.parse(localStorage.getItem("vg_chat_groups") || "[]");
-  const id = "group_" + Date.now();
-  groups.push({ id, name, creator: getCurrentUser().username });
-  localStorage.setItem("vg_chat_groups", JSON.stringify(groups));
-  selectChatGroup(id, name);
+  const t = human('reg'); if (!t) return;
+  const n = $('#r-name').value.trim(), m = $('#r-mail').value.trim().toLowerCase(), p = $('#r-pw').value;
+  if (!/^\w{3,20}$/.test(n)) return msg('Username: A-Z, a-z, 0-9, _ (3-20 characters)');
+  if (!/^\S+@\S+\.\S+$/.test(m)) return msg('Please enter a valid gmail');
+  if (p.length < 8) return msg('Password must be at least 8 characters');
+  const f = e.target; busy(f, true); msg('');
+  if ((await sb.rpc('username_taken', { u: n })).data) { rst('reg'); busy(f, false); return msg('This username is already taken'); }
+  const { error } = await sb.auth.signUp({ email: m, password: p, options: { data: { username: n }, captchaToken: t } });
+  rst('reg'); busy(f, false);
+  if (error) return msg(error.message);
+  pending = m; show('otp'); msg('Code sent! Check your gmail (and spam).', true);
+};
+
+// ---------- ยืนยันรหัส 6 หลัก ----------
+$('#f-otp').onsubmit = async e => {
+  e.preventDefault();
+  busy(e.target, true);
+  const { error } = await sb.auth.verifyOtp({ email: pending, token: $('#o-code').value.trim(), type: 'signup' });
+  busy(e.target, false);
+  if (error) msg('Wrong or expired code');
+};
+$('#back').onclick = () => show('reg');
+$('#resend').onclick = async () => {
+  const t = human('otp'); if (!t) return;
+  const { error } = await sb.auth.resend({ type: 'signup', email: pending, options: { captchaToken: t } });
+  rst('otp'); msg(error ? error.message : 'New code sent', !error);
+};
+
+// ---------- หลังล็อกอิน ----------
+async function route(s) {
+  $('#auth').hidden = !!s;
+  $('#app').hidden = !s;
+  if (!s) return;
+  initShell();   // อยู่ใน shell.js
 }
 
-// Quests
-function populateRegionDropdowns() {
-  const fReg = document.getElementById("filter-region");
-  const cReg = document.getElementById("q-region");
-  if (!fReg || !cReg || cReg.options.length > 0) return;
-  Object.keys(THAI_REGIONS).forEach(r => { fReg.add(new Option(r, r)); cReg.add(new Option(r, r)); });
-  updateProvinceDropdown("filter-region", "filter-province");
-  updateProvinceDropdown("q-region", "q-province");
-}
-function updateProvinceDropdown(rId, pId) {
-  const regEl = document.getElementById(rId);
-  const pSel = document.getElementById(pId);
+window.addEventListener('load', () => {
+  ['reg', 'log', 'otp', 'adm'].forEach(k => W[k] = turnstile.render('#ts-' + k, { sitekey: CFG.ts }));
+  sb.auth.onAuthStateChange((_e, s) => { if (!admTry) setTimeout(() => route(s), 0); });
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+Id(pId);
   if (!regEl || !pSel) return;
   const reg = regEl.value;
   pSel.innerHTML = "";

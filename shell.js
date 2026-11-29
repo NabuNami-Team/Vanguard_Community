@@ -89,5 +89,4 @@ $('#drawer').onclick = e => {
 // app.js เรียกฟังก์ชันนี้หลังล็อกอินสำเร็จ
 async function initShell() {
   try { await refreshMe(); go(TAB === 'log' || TAB === 'ladder' || TAB === 'profile' || TAB === 'admin' || TAB === 'friends' ? 'quests' : TAB); } catch (e) { toast(errText(e)); }
-                                                                                                                                          }
-  
+}
